@@ -1,6 +1,6 @@
 # causal-conv1d-mars
 
-## 概述
+## 1. 概述
 
 causal-conv1d 是深度可分离因果 Conv1d 的 CUDA 实现与 PyTorch 接口，是 Mamba 系模型的
 核心算子之一。本仓库是其 Mars HTHPCC（hpcc）源码移植版：保持 causal-conv1d 算法与接口，
@@ -8,32 +8,65 @@ causal-conv1d 是深度可分离因果 Conv1d 的 CUDA 实现与 PyTorch 接口�
 完成编译与功能验证。
 
 > 上游源：[Dao-AILab/causal-conv1d](https://github.com/Dao-AILab/causal-conv1d)（BSD-3-Clause）。
-> **Mars 版本**：`causal-conv1d1.7.0-hpcc3.10.2.6`——
-> 本仓发布版本标识；其余版本线信息见 tags 与 [AGENTS.md](AGENTS.md)。
+> 版本线与发布标识见 tags 与 [AGENTS.md](AGENTS.md)。
 
-## 特性
-
-**支持**：
-- 因果 Conv1d 前向与反向：forward、输入梯度 `dx`、偏置梯度 `dbias` 与 PyTorch 参考
-  一致（<1e-6，真卡实测）
-- 非 varlen 反向全量通过（上游测试套件 9404 项通过）
-- varlen 路径前向与 `dx`/`dbias` 不受精度限制影响
-
-**不支持 / 已知限制**：
-- varlen 反向权重梯度 `dweight` 存在精度限制：与参考偏差可达 ~2e-3（绝对），超出测试
-  `atol=1e-3`（小幅度权重元素处）；疑似 `--use_fast_math` 归约累加或归约顺序所致，
-  已记录为后续项（详见 AGENTS.md）
-
-**分支与版本特性**：
+**版本**：
 
 | 分支 | 版本 | 特性要点 |
 |---|---|---|
 | `main` | 1.7.0 | 当前版本线：纯 CUDA 扩展经 cu-bridge 构建，真卡验证通过 |
 
-## 编译
+## 2. 特性
+
+**支持**：
+- 因果 Conv1d 前向与反向：forward、输入梯度 `dx`、偏置梯度 `dbias` 与 PyTorch 参考
+  一致（<1e-6，真卡实测）
+- fp32 / fp16 / bf16；kernel width 2 / 3 / 4；bias、silu/swish 激活、channel-first/last 布局
+- 增量更新（decode）：`causal_conv1d_update`，含环形缓冲 `cache_seqlens` 与
+  continuous batching `conv_state_indices`
+- varlen 分段路径：`seq_idx` 前向、varlen `dx`/`dbias`、`causal_conv1d_varlen_states`
+  状态提取（Triton kernel 经 hcTriton）
+
+**测试口径说明（非功能缺陷）**：
+- 上游 pytest 默认环境有 81 项 `dweight`（权重梯度）断言失败，根因已实证为
+  **参考侧 TF32 伪差**：本平台 `cudnn.allow_tf32` 默认开启，参考实现的 `F.conv1d`
+  反向走 TF32，对精确 `dweight` 产生 ~2e-3 伪差；kernel 自身与 fp64 精确值一致
+  （≤1.5e-5）。关闭 TF32 后 9485 项全量通过（详见 [AGENTS.md](AGENTS.md) §7 与
+  `mars/reports/ops-coverage.md`）
+
+## 3. 功能
+
+核心能力：因果深度可分离 Conv1d 的 train（前向+反向）与 decode（单步增量更新）算子，
+服务 Mamba/线性注意力系模型的序列卷积层。测试覆盖结论（逐项清单见 `mars/reports/`）：
+
+- **算子**：4/4 kernel 路径支持（fwd / bwd(dx,dweight,dbias) / update / varlen_states），
+  真卡验证通过，覆盖率 100%。上游 pytest 门禁：TF32 关闭口径 **9485/9485 通过**
+  （3888 跳过为参数面互斥组合）；默认环境 9404 通过 / 81 失败（参考侧 TF32 伪差，
+  见特性节）。清单：[mars/reports/ops-coverage.md](mars/reports/ops-coverage.md)
+- **函数 API**：6/6 公开 Python API 支持（`causal_conv1d_fn` / `causal_conv1d_update` /
+  `causal_conv1d_varlen_states` + 3 个参考实现），支持率 100%；结构化逐项验证
+  31/31 通过。清单：[mars/reports/api-coverage.md](mars/reports/api-coverage.md)
+
+逐项测试数据与方法在 [AGENTS.md](AGENTS.md) §6；复现入口 `mars/tests/run_mars_tests.sh`。
+
+## 4. 提示词
+
+完整结构化提示词（环境检测 → 下载源码 → 编译 → 安装 → 运行 Demo）见
+[mars/PROMPT.md](mars/PROMPT.md)。精简版：
+
+```text
+在 Mars GPU 真机完成 causal-conv1d-mars 编译与验证：
+1. 环境检测：python3 ≥3.9、htcc/ninja、/opt/hpcc cu-bridge、torch.cuda.is_available()、ht-smi 确认目标 GPU 空闲
+2. 取源码：git clone https://github.com/mzyuan-metax/causal-conv1d-mars.git
+3. 编译：配置 cu-bridge 环境并 export CAUSAL_CONV1D_FORCE_BUILD=TRUE（见 AGENTS.md），python3 setup.py bdist_wheel -d dist
+4. 安装：bash mars/scripts/install_deps.sh && python3 -m pip install --no-index dist/causal_conv1d-*.whl
+5. 验证：bash mars/tests/run_mars_tests.sh
+```
+
+## 5. 编译
 
 前置条件：HPCC SDK（`htcc` + `tools/cu-bridge`）、Mars 版 PyTorch（Python venv）；
-完整环境与包装目录见 AGENTS.md。
+完整环境与包装目录见 [AGENTS.md](AGENTS.md)。
 
 ```bash
 export CAUSAL_CONV1D_FORCE_BUILD=TRUE   # 离线构建必设
@@ -42,20 +75,49 @@ python setup.py bdist_wheel -d dist
 
 完整构建环境、依赖与实机注意事项见 [AGENTS.md](AGENTS.md)。
 
-## 验证
+## 6. 验证
 
 ```bash
-pytest tests/test_causal_conv1d.py -q
+bash mars/tests/run_mars_tests.sh          # 上游 pytest 门禁 + 结构化功能验证
+bash mars/tests/run_mars_tests.sh --quick  # 仅结构化验证（快速冒烟）
 ```
 
 测试条件：Mars GPU 真卡；forward/`dx`/`dbias` 与 PyTorch 参考 <1e-6 一致；
-varlen 权重梯度精度限制见 [AGENTS.md](AGENTS.md)，逐项测试数据在 AGENTS.md。
+varlen 权重梯度精度限制见 [AGENTS.md](AGENTS.md)，逐项测试数据在 AGENTS.md §6。
 
-## 运行
+## 7. 运行（Demo）
 
-部署、Demo、模型与算子性能信息见 [AGENTS.md](AGENTS.md)。
+```python
+import torch
+from causal_conv1d import causal_conv1d_fn
 
-## Release 情况
+# x: (batch, dim, seqlen)；weight: (dim, width)；width ∈ {2, 3, 4}
+x = torch.randn(2, 2048, 1024, dtype=torch.float16, device="cuda", requires_grad=True)
+weight = torch.randn(2048, 4, dtype=torch.float32, device="cuda", requires_grad=True)
+bias = torch.randn(2048, dtype=torch.float32, device="cuda", requires_grad=True)
+out = causal_conv1d_fn(x, weight, bias, activation="silu")
+out.sum().backward()   # dx / dweight / dbias
+```
+
+decode 增量更新（`causal_conv1d_update`）与 varlen 状态提取示例见
+[mars/PROMPT.md](mars/PROMPT.md)。
+
+## 8. Requirements
+
+- **硬件**：Mars GPU
+- **软件门槛**：HTHPCC SDK ≥ 3.10.2.6（htcc + cu-bridge 编译链）；驱动随 SDK 环境
+- **关键依赖**：
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| torch（Mars 构建） | 2.13 | PyPI torch 不可直接替代 |
+| triton（Mars 构建） | 3.6 | 可选：仅 `causal_conv1d_varlen_states`（Triton kernel）需要 |
+| Python | 3.12（真机基线，≥3.9） | |
+
+依赖清单与精确版本：[mars/DEPS.md](mars/DEPS.md)；安装脚本：
+[mars/scripts/install_deps.sh](mars/scripts/install_deps.sh)（离线感知）。
+
+## 9. Release 情况
 
 各版本以 tag 发布，本发布为源码发布（预编译 wheel 可由上述命令构建）；
 见 [Releases](../../releases) 页。
