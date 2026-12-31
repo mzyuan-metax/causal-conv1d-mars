@@ -139,6 +139,12 @@ pytest **9485/0/3888 全量通过**。旧假设（kernel `--use_fast_math` 累�
 `mars-hpcc-causal-conv1d`（本项目验证口径）、`mars-hpcc-offline-build`（离线真卡编译）、
 `mars-hpcc-github`（发布规范）。
 
+## 审计记录
+
+| 日期 | 场景 | 对象 | 结论 | 命中/误报定性 | 处理 |
+|---|---|---|---|---|---|
+| 2026-12-31 | 全树红线 + `--text`（README 对齐文档分支推送前） | `docs/readme-align-105`（README.md / README_CN.md / commit message） | AUDIT PASS | 零真命中；README 中 `mzyuan-metax` clone URL=自有 org 白名单、`HTHPCC SDK ≥ 3.10.2.6`=最低约束豁免（判例库在案），均免清 | 无需处理 |
+
 ## License
 
 Preserves the upstream license — see [`LICENSE`](LICENSE).
