@@ -81,7 +81,8 @@ Build and verify causal-conv1d-mars on a real Mars GPU machine:
 ## 5. Build
 
 Prerequisites: HPCC SDK (`htcc` + `tools/cu-bridge`) and a Mars build of PyTorch (Python
-venv); full environment and wrapper directory: [AGENTS.md](AGENTS.md).
+venv); full build/verify/run steps: [mars/QUICK_START.md](mars/QUICK_START.md),
+environment snapshot: [mars/ENV.md](mars/ENV.md), details: [AGENTS.md](AGENTS.md) §4.
 
 ```bash
 export CAUSAL_CONV1D_FORCE_BUILD=TRUE   # required for offline builds
@@ -96,7 +97,8 @@ bash mars/tests/run_mars_tests.sh --quick  # structured checks only (quick smoke
 ```
 
 1. The runner sets up the `HPCC_PATH` environment gate and the GPU flock/wait logic
-   automatically; for manual pytest runs, export `HPCC_PATH` first (see AGENTS.md)
+   automatically; for manual pytest runs, export `HPCC_PATH` first (see
+   [mars/QUICK_START.md](mars/QUICK_START.md) §3)
 2. Test condition: real Mars GPU; forward/`dx`/`dbias` match the PyTorch reference
    (<1e-6 magnitude)
 3. The 81 default-environment `dweight` failures are reference-side TF32 artifacts (the
@@ -117,7 +119,9 @@ out = causal_conv1d_fn(x, weight, bias, activation="silu")
 out.sum().backward()   # dx / dweight / dbias
 ```
 
-Decode incremental update (`causal_conv1d_update`) and varlen state extraction examples:
+Minimal forward + backward sample (with recorded real-GPU results):
+[mars/samples/](mars/samples/README.md). Decode incremental update
+(`causal_conv1d_update`) and varlen state extraction examples:
 [mars/PROMPT.md](mars/PROMPT.md).
 
 ## 8. Requirements
