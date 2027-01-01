@@ -71,7 +71,8 @@ Mamba/线性注意力系模型的序列卷积层。
 ## 5. 编译
 
 前置条件：HPCC SDK（`htcc` + `tools/cu-bridge`）、Mars 版 PyTorch（Python venv）；完整环境
-与包装目录见 [AGENTS.md](AGENTS.md)。
+详细编译/验证/运行步骤见 [mars/QUICK_START.md](mars/QUICK_START.md)，环境快照见
+[mars/ENV.md](mars/ENV.md)，细节见 [AGENTS.md](AGENTS.md) §4。
 
 ```bash
 export CAUSAL_CONV1D_FORCE_BUILD=TRUE   # 离线构建必设
@@ -86,7 +87,7 @@ bash mars/tests/run_mars_tests.sh --quick  # 仅结构化验证（快速冒烟�
 ```
 
 1. runner 自动设置 `HPCC_PATH` 环境门槛与 GPU flock/等待逻辑；手动跑 pytest 需先 export
-   `HPCC_PATH`（见 AGENTS.md）
+   `HPCC_PATH`（见 [mars/QUICK_START.md](mars/QUICK_START.md) §3）
 2. 测试条件：Mars GPU 真卡；forward/`dx`/`dbias` 与 PyTorch 参考一致（<1e-6 量级）
 3. 默认环境 81 项 `dweight` 失败为参考侧 TF32 伪差（kernel 与 fp64 精确值一致，取证见
    [AGENTS.md](AGENTS.md) §7）；逐项数据在 AGENTS.md §6
@@ -105,6 +106,7 @@ out = causal_conv1d_fn(x, weight, bias, activation="silu")
 out.sum().backward()   # dx / dweight / dbias
 ```
 
+前向+反向最小用例（附在案真机结果）见 [mars/samples/](mars/samples/README.md)；
 decode 增量更新（`causal_conv1d_update`）与 varlen 状态提取示例见
 [mars/PROMPT.md](mars/PROMPT.md)。
 
